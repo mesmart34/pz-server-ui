@@ -96,6 +96,8 @@
                     <Button x:Name="CompactChooseFolderButton" Text="Установка" ImageSource="design_folder.png"
                             ContentLayout="Left,6" Style="{StaticResource Action}" Clicked="OnChooseFolderClicked"
                             SemanticProperties.Description="Выбрать папку Dedicated Server" />
+                    <Button Text="Данные" Style="{StaticResource Action}" Clicked="OnServerDataFolderClicked"
+                            SemanticProperties.Description="Настроить папку данных сервера" />
                 </HorizontalStackLayout>
                 <Label x:Name="CompactFolderPath" FontSize="11" Style="{StaticResource Muted}" LineBreakMode="TailTruncation" />
             </VerticalStackLayout>
@@ -161,7 +163,7 @@
                         </CollectionView.ItemTemplate>
                     </CollectionView>
                     <Border Grid.Row="4" Style="{StaticResource Card}" Padding="10" BackgroundColor="#1E211A">
-                        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="33,*" ColumnSpacing="8" RowSpacing="3">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="33,*" ColumnSpacing="8" RowSpacing="3">
                             <Border Stroke="#30352A" BackgroundColor="#23271E" StrokeShape="RoundRectangle 7"
                                     HeightRequest="33" WidthRequest="33" VerticalOptions="Start">
                                 <Image Source="design_folder.png" Style="{StaticResource InlineIcon}" HorizontalOptions="Center" />
@@ -174,6 +176,10 @@
                             <Button Grid.Row="1" Grid.ColumnSpan="2" x:Name="ChooseFolderButton"
                                     Text="Настроить установку  →" Style="{StaticResource Link}" HorizontalOptions="Start"
                                     Clicked="OnChooseFolderClicked" />
+                            <Label Grid.Row="2" Grid.ColumnSpan="2" x:Name="DataFolderLabel" Style="{StaticResource Muted}"
+                                   FontSize="11" MaxLines="2" LineBreakMode="TailTruncation" />
+                            <Button Grid.Row="3" Grid.ColumnSpan="2" Text="Папка данных  →" Style="{StaticResource Link}"
+                                    HorizontalOptions="Start" Clicked="OnServerDataFolderClicked" />
                         </Grid>
                     </Border>
                 </Grid>

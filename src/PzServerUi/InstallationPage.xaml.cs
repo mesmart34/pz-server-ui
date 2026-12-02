@@ -13,9 +13,12 @@ public partial class InstallationPage : ContentPage
     private readonly DedicatedServerInstallation _installation = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "PzServerUi", "dedicated-installation.txt"));
-    private readonly ServerProfiles _profiles = new(Path.Combine(
+    private readonly ServerDataDirectory _dataDirectory = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
-        "Zomboid"));
+        "Zomboid"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PzServerUi", "server-data-directory.txt"));
+    private ServerProfiles _profiles;
+    private bool _dataFolderReady;
     private readonly ServerLaunches _launches = new();
     private readonly HashSet<string> _launching = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _launchMessages = new(StringComparer.OrdinalIgnoreCase);
@@ -27,7 +30,7 @@ public partial class InstallationPage : ContentPage
     private bool _compact;
     private bool _showCompactProfiles;
     private string? _savedInstallationFolder;
-    private string? _scanInstallation;
+    private (string Installation, ServerProfiles Profiles)? _scanTarget;
     private Task<ExternalServerScan>? _scanInFlight;
     private ExternalServerScan? _external;
     private bool _updatingProfiles;
@@ -41,6 +44,7 @@ public partial class InstallationPage : ContentPage
 
     public InstallationPage()
     {
+        _profiles = new ServerProfiles(_dataDirectory.DefaultFolder);
         InitializeComponent();
         ConsoleLevelPicker.ItemsSource = new[] { "Все уровни", "LOG", "WARN", "ERROR", "DEBUG", "Без уровня" };
         ConsoleLevelPicker.SelectedIndex = 0;
@@ -55,7 +59,12 @@ public partial class InstallationPage : ContentPage
             ShowMessage("Не удалось прочитать сохранённую папку. Выбери её заново.");
         }
 
-        RefreshProfiles();
+        try { UseDataFolder(_dataDirectory.SelectedFolder); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            DataFolderLabel.Text = "Папка данных недоступна";
+            ShowMessage("Не удалось прочитать сохранённую папку данных сервера. Выбери папку заново или верни стандартную.");
+        }
         var statusTimer = Dispatcher.CreateTimer();
         statusTimer.Interval = TimeSpan.FromSeconds(1);
         statusTimer.Tick += (_, _) => RefreshStatuses();
@@ -93,16 +102,18 @@ public partial class InstallationPage : ContentPage
     private async Task<ExternalServerScan?> RefreshExternalServersAsync()
     {
         var installation = _savedInstallationFolder;
-        if (installation is null)
+        if (installation is null || !_dataFolderReady)
             return null;
 
-        if (_scanInFlight is not { IsCompleted: false } || _scanInstallation != installation)
+        var profiles = _profiles;
+        var target = (installation, profiles);
+        if (_scanInFlight is not { IsCompleted: false } || _scanTarget != target)
         {
-            _scanInstallation = installation;
-            _scanInFlight = WindowsExternalServers.ScanAsync(installation);
+            _scanTarget = target;
+            _scanInFlight = WindowsExternalServers.ScanAsync(installation, CacheOverride(profiles));
         }
         var result = await _scanInFlight;
-        if (_savedInstallationFolder != installation)
+        if (_savedInstallationFolder != installation || _profiles != profiles)
             return null;
         _external = result;
         RefreshStatuses();
@@ -111,6 +122,8 @@ public partial class InstallationPage : ContentPage
 
     private void RefreshProfiles()
     {
+        if (!_dataFolderReady)
+            return;
         try
         {
             _profiles.Refresh();
@@ -122,6 +135,7 @@ public partial class InstallationPage : ContentPage
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            _profiles = new ServerProfiles(_profiles.DataDirectory);
             _profileRows = [];
             ApplyProfileFilter();
             ProfileListMessage.Text = $"Не удалось прочитать папку {_profiles.ConfigurationDirectory}. Проверь доступ и обнови список.";
@@ -246,10 +260,10 @@ public partial class InstallationPage : ContentPage
         ProfileDetails.IsVisible = profile is not null;
         ProfileDetailsPlaceholder.IsVisible = profile is null;
         ProfileDetailsPlaceholder.Text = "Нет выбранного профиля.";
-        var changed = !string.Equals(_consoleProfile, profile?.Name, StringComparison.OrdinalIgnoreCase);
+        var changed = !string.Equals(_consoleProfile, profile?.ConfigurationPath, StringComparison.OrdinalIgnoreCase);
         if (changed)
         {
-            _consoleProfile = profile?.Name;
+            _consoleProfile = profile?.ConfigurationPath;
             ConsoleInput.Text = "";
             MaskConsoleInput.IsChecked = true;
             ConsoleOutput.Text = "";
@@ -363,7 +377,7 @@ public partial class InstallationPage : ContentPage
         public override string ToString() => Label;
     }
 
-    private ServerSessionStatus GetSessionStatus(ServerProfile profile) => _launching.Contains(profile.Name)
+    private ServerSessionStatus GetSessionStatus(ServerProfile profile) => _launching.Contains(profile.ConfigurationPath)
         ? ServerSessionStatus.Starting : _launches.GetStatus(profile);
 
     private ExternalServerStatus GetExternalStatus(ServerProfile profile) =>
@@ -374,7 +388,7 @@ public partial class InstallationPage : ContentPage
         foreach (var row in _profileRows)
         {
             var status = GetSessionStatus(row.Profile);
-            UpdatePendingSettings(row.Name, status);
+            UpdatePendingSettings(row.Profile.ConfigurationPath, status);
             row.Update(OverviewQueries.Describe(status, GetExternalStatus(row.Profile), _external?.Available != false));
         }
         if (ProfileDetails.IsVisible && _profiles.Selected is { } profile)
@@ -386,7 +400,7 @@ public partial class InstallationPage : ContentPage
         var status = GetSessionStatus(profile);
         var external = GetExternalStatus(profile);
         var presentation = OverviewQueries.Describe(status, external, _external?.Available != false);
-        UpdatePendingSettings(profile.Name, status);
+        UpdatePendingSettings(profile.ConfigurationPath, status);
         _profileRows.FirstOrDefault(row => row.Name == profile.Name)?.Update(presentation);
         var ownActive = status is ServerSessionStatus.Starting or ServerSessionStatus.Running
             or ServerSessionStatus.Stopping or ServerSessionStatus.StopUnconfirmed;
@@ -435,15 +449,15 @@ public partial class InstallationPage : ContentPage
         StopServerButton.IsEnabled = !_closeInProgress && status == ServerSessionStatus.Running;
         StopHint.Text = _closeInProgress ? "Панель завершает работу." : presentation.StopHint;
         StopHint.IsVisible = !StopServerButton.IsEnabled && !string.IsNullOrEmpty(StopHint.Text);
-        var pending = _pendingSettings.ContainsKey(profile.Name);
+        var pending = _pendingSettings.ContainsKey(profile.ConfigurationPath);
         PendingSettingsLabel.IsVisible = pending;
         PendingSettingsLabel.Text = "Изменения сохранены. Вступят в силу при следующем запуске.";
         OverviewNoticeCard.IsVisible = pending;
         OverviewNotice.Text = PendingSettingsLabel.Text;
-        LaunchMessageLabel.Text = _launchMessages.GetValueOrDefault(profile.Name)
+        LaunchMessageLabel.Text = _launchMessages.GetValueOrDefault(profile.ConfigurationPath)
             ?? (_savedInstallationFolder is null ? "Выбери папку Dedicated Server, чтобы запустить профиль." : "");
         LaunchNotice.IsVisible = LaunchMessageLabel.Text.Length > 0;
-        var canSend = !_sendingConsole && !_closeInProgress && !_launching.Contains(profile.Name)
+        var canSend = !_sendingConsole && !_closeInProgress && !_launching.Contains(profile.ConfigurationPath)
             && status is ServerSessionStatus.Starting or ServerSessionStatus.Running;
         ConsoleInput.IsEnabled = SendConsoleButton.IsEnabled = canSend;
         if (ConsolePane.IsVisible || OverviewPane.IsVisible)
@@ -523,7 +537,7 @@ public partial class InstallationPage : ContentPage
     {
         if (_profiles.Selected is not { } profile)
             return;
-        _pendingSettings[profile.Name] = ++_settingsRevision;
+        _pendingSettings[profile.ConfigurationPath] = ++_settingsRevision;
         LoadOverview(profile);
         RefreshSessionStatus(profile);
     }
@@ -586,7 +600,7 @@ public partial class InstallationPage : ContentPage
         try
         {
             var error = await _launches.SendConsoleLineAsync(profile, line);
-            if (error is not null && _profiles.Selected?.Name == profile.Name)
+            if (error is not null && _profiles.Selected?.ConfigurationPath == profile.ConfigurationPath)
             {
                 ConsoleMessage.Text = error;
                 ConsoleMessage.IsVisible = true;
@@ -641,7 +655,7 @@ public partial class InstallationPage : ContentPage
             // A first-start password prompt may still require input. Leave the panel
             // and its console available rather than force-killing the server.
             await DisplayAlertAsync("Панель осталась открыта",
-                "Не подтверждена остановка: " + string.Join(", ", pending.Concat(_launching).Distinct())
+                "Не подтверждена остановка: " + string.Join(", ", pending.Concat(_launching.Select(Path.GetFileNameWithoutExtension)).Distinct())
                 + ". Если сервер ждёт ввод при запуске, открой его консоль и заверши настройку.", "OK");
         }
         finally
@@ -660,21 +674,23 @@ public partial class InstallationPage : ContentPage
         if (!await DisplayAlertAsync("Штатная остановка", $"Остановить сервер «{profile.Name}»? Игроки потеряют подключение.",
                 "Остановить", "Отмена") || _closeInProgress)
             return;
-        _launchMessages.Remove(profile.Name);
+        _launchMessages.Remove(profile.ConfigurationPath);
         var result = _launches.RequestStop(profile);
         if (result.Error is { } error)
-            _launchMessages[profile.Name] = error;
+            _launchMessages[profile.ConfigurationPath] = error;
         RefreshStatuses();
     }
 
     private async void OnStartServerClicked(object? sender, EventArgs e)
     {
         var profile = _profiles.Selected;
+        var profiles = _profiles;
         var installation = _savedInstallationFolder;
-        if (_closeInProgress || profile is null || installation is null || !_launching.Add(profile.Name))
+        if (_closeInProgress || profile is null || installation is null || !_launching.Add(profile.ConfigurationPath))
             return;
 
-        _launchMessages.Remove(profile.Name);
+        var key = profile.ConfigurationPath;
+        _launchMessages.Remove(key);
         ShowSelectedProfile(profile);
         try
         {
@@ -683,52 +699,45 @@ public partial class InstallationPage : ContentPage
                 return;
             if (_savedInstallationFolder != installation)
             {
-                _launchMessages[profile.Name] = "Папка установки изменилась. Запусти профиль снова.";
+                _launchMessages[key] = "Папка установки изменилась. Запусти профиль снова.";
                 return;
             }
+            if (_profiles != profiles)
+                return; // A folder change invalidates a launch that has not been dispatched yet.
             if (scan?.GetStatus(profile.Name) is ExternalServerStatus.ProcessObserved or ExternalServerStatus.Ambiguous)
             {
-                _launchMessages[profile.Name] = "Внешний процесс уже запущен или не определяется однозначно. Второй запуск не выполнен.";
+                _launchMessages[key] = "Внешний процесс уже запущен или не определяется однозначно. Второй запуск не выполнен.";
                 return;
             }
-            var revision = _pendingSettings.GetValueOrDefault(profile.Name);
-            var result = await Task.Run(() => _launches.Start(installation, profile));
+            var revision = _pendingSettings.GetValueOrDefault(key);
+            var cacheOverride = CacheOverride(profiles);
+            var result = await Task.Run(() => _launches.Start(installation, profile, cacheOverride));
             if (!result.Started)
-                _launchMessages[profile.Name] = result.Message;
+                _launchMessages[key] = result.Message;
             else
             {
-                _settingsAtLaunch[profile.Name] = revision;
-                if (_consoleProfile == profile.Name)
+                _settingsAtLaunch[key] = revision;
+                if (_consoleProfile == key)
                     _consoleTail = null;
             }
         }
         finally
         {
-            _launching.Remove(profile.Name);
+            _launching.Remove(key);
             RefreshStatuses();
         }
     }
 
     private async void OnChooseFolderClicked(object? sender, EventArgs e)
     {
-        if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window owner)
-        {
-            ShowMessage("Окно ещё не готово. Попробуй выбрать папку снова.");
-            return;
-        }
-
         ChooseFolderButton.IsEnabled = CompactChooseFolderButton.IsEnabled = false;
         try
         {
-            var picker = new FolderPicker();
-            picker.FileTypeFilter.Add("*");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
-
-            var folder = await picker.PickSingleFolderAsync();
+            var folder = await PickFolderAsync();
             if (folder is null)
                 return;
 
-            var result = _installation.SelectFolder(folder.Path);
+            var result = _installation.SelectFolder(folder);
             if (result.Accepted)
             {
                 RefreshSavedFolder();
@@ -746,6 +755,19 @@ public partial class InstallationPage : ContentPage
         {
             ChooseFolderButton.IsEnabled = CompactChooseFolderButton.IsEnabled = true;
         }
+    }
+
+    private async Task<string?> PickFolderAsync()
+    {
+        if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window owner)
+        {
+            ShowMessage("Окно ещё не готово. Попробуй выбрать папку снова.");
+            return null;
+        }
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFolderAsync())?.Path;
     }
 
     private void RefreshSavedFolder()
