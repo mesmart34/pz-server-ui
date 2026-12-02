@@ -37,6 +37,18 @@ public sealed class ServerIniSettings
 
     public static ServerIniSettings Open(ServerProfile profile) => new(ProfileConfigurationFile.Open(profile.ConfigurationPath));
 
+    public ServerProfileMods ReadMods()
+    {
+        var mods = _fields["Mods"];
+        var workshop = _fields["WorkshopItems"];
+        if (mods.IsAmbiguous || workshop.IsAmbiguous)
+        {
+            var key = mods.IsAmbiguous ? mods.Key : workshop.Key;
+            throw new InvalidDataException($"Параметр {key} указан несколько раз или записан с неверным регистром.");
+        }
+        return ServerProfileMods.FromValues(mods.Value, workshop.Value);
+    }
+
     public static string? ValidateModIds(string modId, string workshopId)
     {
         if (string.IsNullOrWhiteSpace(modId) || modId.Any(c => c == ';' || char.IsControl(c)))
@@ -45,6 +57,30 @@ public sealed class ServerIniSettings
             && (!ulong.TryParse(item, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number == 0)))
             return "Workshop ID должен быть положительным целым числом. Для локального мода оставь поле пустым.";
         return null;
+    }
+
+    public bool RemoveMod(string modId) => RemoveId("Mods", modId);
+
+    public bool RemoveWorkshopItem(string workshopId) => RemoveId("WorkshopItems", workshopId);
+
+    private bool RemoveId(string key, string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.IndexOfAny([';', '\r', '\n']) >= 0)
+            throw new ArgumentException("Выбери один идентификатор из списка.");
+
+        var field = _fields[key];
+        if (field.IsAmbiguous)
+            throw new ArgumentException($"Нельзя однозначно изменить параметр {key}.");
+
+        var entries = field.Value.Split(';');
+        var kept = entries.Where(entry => !string.Equals(entry.Trim(), id, StringComparison.Ordinal)).ToArray();
+        if (kept.Length == entries.Length)
+            return _file.Save(_file.Text);
+
+        // Keep the remaining tokens as written, including interior whitespace.
+        // All occurrences of the selected exact ID belong to the same visible entry.
+        var value = kept.Any(entry => !string.IsNullOrWhiteSpace(entry)) ? string.Join(';', kept).Trim() : "";
+        return WriteChanges(new(StringComparer.Ordinal) { [key] = value });
     }
 
     public bool AddMod(string modId, string workshopId)
@@ -101,6 +137,11 @@ public sealed class ServerIniSettings
         foreach (var key in changes.Keys.Where(key => changes[key] == _fields[key].Value).ToArray())
             changes.Remove(key);
         ValidatePorts(changes);
+        return WriteChanges(changes);
+    }
+
+    private bool WriteChanges(Dictionary<string, string> changes)
+    {
         if (changes.Count == 0)
             return _file.Save(_file.Text);
 

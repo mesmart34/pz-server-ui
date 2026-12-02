@@ -110,6 +110,13 @@
             <Setter Property="HorizontalOptions" Value="Start" />
             <Setter Property="Padding" Value="0,5" />
         </Style>
+        <Style x:Key="RemoveModAction" TargetType="Button" BasedOn="{StaticResource Link}">
+            <Setter Property="ImageSource" Value="design_trash.png" />
+            <Setter Property="WidthRequest" Value="40" />
+            <Setter Property="MinimumHeightRequest" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ToolTipProperties.Text" Value="Удалить из профиля" />
+        </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*">
         <Grid RowDefinitions="1,Auto,Auto" BackgroundColor="#191B16">
@@ -492,8 +499,23 @@
                                 <VerticalStackLayout x:Name="ModLists" Spacing="6">
                                     <Button x:Name="ModIdsButton" Style="{StaticResource Action}" HorizontalOptions="Start"
                                             Clicked="OnToggleModIdsClicked" />
-                                    <ScrollView x:Name="ModIdsPanel" IsVisible="False" MaximumHeightRequest="92">
-                                        <Label x:Name="ModIdsLabel" LineBreakMode="CharacterWrap" />
+                                    <ScrollView x:Name="ModIdsPanel" IsVisible="False" MaximumHeightRequest="120">
+                                        <VerticalStackLayout Spacing="3">
+                                            <Label x:Name="ModIdsEmptyLabel" Style="{StaticResource Muted}" />
+                                            <VerticalStackLayout x:Name="ModIdRows" Spacing="3">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="local:ModIdRow">
+                                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="8,0"
+                                                              BackgroundColor="#22261E">
+                                                            <Label Text="{Binding Id}" VerticalOptions="Center" LineBreakMode="CharacterWrap" />
+                                                            <Button Grid.Column="1" Style="{StaticResource RemoveModAction}"
+                                                                    SemanticProperties.Description="{Binding Id, StringFormat='Удалить Mod ID {0}'}"
+                                                                    Clicked="OnRemoveModIdClicked" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
                                     </ScrollView>
                                 </VerticalStackLayout>
                                 <Label x:Name="ModsReadError" IsVisible="False" LineBreakMode="WordWrap" />
@@ -521,8 +543,13 @@
                                                            MaxLines="2" LineBreakMode="TailTruncation" ToolTipProperties.Text="{Binding Title}" />
                                                     <Label Grid.Row="1" Text="{Binding Id, StringFormat='Workshop ID: {0}'}"
                                                            FontSize="11" Style="{StaticResource Muted}" LineBreakMode="TailTruncation" />
-                                                    <Button Grid.Row="2" Text="Открыть в Steam" Style="{StaticResource Link}" Padding="0"
-                                                            HorizontalOptions="Start" IsEnabled="{Binding CanOpen}" Clicked="OnOpenWorkshopClicked" />
+                                                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                                                        <Button Text="Открыть в Steam" Style="{StaticResource Link}" Padding="0"
+                                                                HorizontalOptions="Start" IsEnabled="{Binding CanOpen}" Clicked="OnOpenWorkshopClicked" />
+                                                        <Button Grid.Column="1" Style="{StaticResource RemoveModAction}"
+                                                                SemanticProperties.Description="{Binding Id, StringFormat='Удалить Workshop ID {0}'}"
+                                                                Clicked="OnRemoveWorkshopClicked" />
+                                                    </Grid>
                                                 </Grid>
                                             </Grid>
                                         </Border>
