@@ -4,6 +4,7 @@ public sealed record ServerProfile(string Name, string ConfigurationPath, string
 
 public sealed class ServerProfiles(string dataDirectory)
 {
+    public string DataDirectory { get; } = dataDirectory;
     public string ConfigurationDirectory { get; } = Path.Combine(dataDirectory, "Server");
     public IReadOnlyList<ServerProfile> Items { get; private set; } = [];
     public ServerProfile? Selected { get; private set; }
@@ -11,7 +12,7 @@ public sealed class ServerProfiles(string dataDirectory)
     public void Refresh()
     {
         var selectedName = Selected?.Name;
-        var worldsDirectory = Path.Combine(dataDirectory, "Saves", "Multiplayer");
+        var worldsDirectory = Path.Combine(DataDirectory, "Saves", "Multiplayer");
         ServerProfile[] discovered;
         try
         {

@@ -12,13 +12,13 @@ public sealed record DedicatedProcessCandidate(string ExecutablePath, IReadOnlyL
 public static class ExternalServerDiscovery
 {
     public static IReadOnlyDictionary<string, ExternalServerStatus> Match(
-        string installationFolder, IEnumerable<DedicatedProcessCandidate> processes)
+        string installationFolder, IEnumerable<DedicatedProcessCandidate> processes, string? cacheDirectory = null)
     {
         var executables = Executables(installationFolder);
         var statuses = new Dictionary<string, ExternalServerStatus>(StringComparer.OrdinalIgnoreCase);
         foreach (var process in processes)
         {
-            if (!executables.Contains(process.ExecutablePath) || ProfileName(process.Arguments) is not { } name)
+            if (!executables.Contains(process.ExecutablePath) || ProfileName(process.Arguments, cacheDirectory) is not { } name)
                 continue;
             statuses[name] = statuses.ContainsKey(name)
                 ? ExternalServerStatus.Ambiguous : ExternalServerStatus.ProcessObserved;
@@ -32,7 +32,7 @@ public static class ExternalServerDiscovery
          select Path.GetFullPath(Path.Combine(installationFolder, jre, "bin", java)))
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private static string? ProfileName(IReadOnlyList<string> arguments)
+    private static string? ProfileName(IReadOnlyList<string> arguments, string? cacheDirectory)
     {
         var main = -1;
         for (var i = 1; i < arguments.Count; i++)
@@ -60,10 +60,19 @@ public static class ExternalServerDiscovery
             return null;
 
         string? name = null;
+        var hasCache = false;
         for (var i = main + 1; i < arguments.Count; i++)
         {
             var argument = arguments[i];
-            // These can change which profile data belongs to the same name.
+            if (argument.StartsWith("-cachedir=", StringComparison.Ordinal))
+            {
+                if (hasCache || cacheDirectory is null
+                    || ServerDataDirectory.NormalizeOverride(argument["-cachedir=".Length..]) is not { } root
+                    || !string.Equals(root, cacheDirectory, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                hasCache = true;
+                continue;
+            }
             if (argument.Equals("-cachedir", StringComparison.OrdinalIgnoreCase)
                 || argument.StartsWith("-cachedir=", StringComparison.OrdinalIgnoreCase)
                 || argument.StartsWith("-servername=", StringComparison.OrdinalIgnoreCase))
@@ -75,6 +84,6 @@ public static class ExternalServerDiscovery
                 return null;
             name = arguments[i];
         }
-        return name;
+        return hasCache == (cacheDirectory is not null) ? name : null;
     }
 }

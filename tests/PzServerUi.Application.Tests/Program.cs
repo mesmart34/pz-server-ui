@@ -3,6 +3,12 @@ using System.Net;
 using System.Net.Sockets;
 using PzServerUi.Application;
 
+if (args.Contains("--cachedir-argv-probe"))
+{
+    File.WriteAllLines("argv.txt", args);
+    return;
+}
+
 if (args is ["zombie.network.GameServer", "-servername", _, "--external-discovery-fixture", var release])
 {
     var lifetime = Stopwatch.StartNew();
@@ -392,6 +398,47 @@ if (OperatingSystem.IsWindows())
 }
 Console.WriteLine("PASS: refuses incompatible launchers and unsafe or incomplete requests");
 
+var customData = Path.Combine(sandbox.Path, "Данные сервера PZ");
+var customConfigFolder = Directory.CreateDirectory(Path.Combine(customData, "Server")).FullName;
+var customWorld = Directory.CreateDirectory(Path.Combine(customData, "Saves", "Multiplayer", namedProfile.Name)).FullName;
+var customIni = Path.Combine(customConfigFolder, namedProfile.Name + ".ini");
+var customPorts = NewUdpPorts();
+var customSettings = $"PublicName=Custom\nDefaultPort={customPorts[0]}\nUDPPort={customPorts[1]}\n";
+File.WriteAllText(customIni, customSettings);
+var rootSetting = Path.Combine(sandbox.Path, "settings", "server-data-directory.txt");
+var dataSelection = new ServerDataDirectory(data, rootSetting);
+Check(dataSelection.SelectedFolder == data && dataSelection.Select(customData).Accepted
+    && new ServerDataDirectory(data, rootSetting).SelectedFolder == customData,
+    "An explicit data directory survives reopening the panel.");
+Check(!dataSelection.Select("relative path").Accepted
+    && !dataSelection.Select(Path.Combine(sandbox.Path, "unsafe%TEMP%")).Accepted
+    && dataSelection.SelectedFolder == customData,
+    "Invalid selections preserve the previous setting.");
+var customProfiles = new ServerProfiles(dataSelection.SelectedFolder);
+customProfiles.Refresh();
+var customProfile = customProfiles.Selected!;
+Check(customProfile.ConfigurationPath == customIni && customProfile.WorldPath == customWorld,
+    "Discovery reads the INI and world from the chosen root.");
+var cacheRequests = new List<ProcessStartInfo>();
+var rootedLaunches = new ServerLaunches(request =>
+{
+    cacheRequests.Add(request);
+    return new FakeLaunchProcess();
+});
+Check(!rootedLaunches.Start(launchFolder, namedProfile, customData).Started && cacheRequests.Count == 0,
+    "A profile from another data directory must not start with the custom root.");
+Check(rootedLaunches.Start(launchFolder, customProfile, customData).Started
+    && cacheRequests[0].Arguments.EndsWith($"-servername \"Second world\" \"-cachedir={customData}\"", StringComparison.Ordinal)
+    && rootedLaunches.GetStatus(namedProfile) == ServerSessionStatus.NotObserved
+    && rootedLaunches.Start(launchFolder, namedProfile).Started
+    && !cacheRequests[1].Arguments.Contains("-cachedir", StringComparison.Ordinal),
+    "Same-name profiles have independent launches; only the custom profile passes cachedir.");
+Check(dataSelection.Select(null).Accepted && new ServerDataDirectory(data, rootSetting).SelectedFolder == data
+    && File.ReadAllText(customIni) == customSettings && File.Exists(namedConfig) && Directory.Exists(customWorld)
+    && File.ReadAllText(launcherPath) == forwardingScript,
+    "Restoring the default does not move server data or change the vendor launcher.");
+Console.WriteLine("PASS: persists a custom data root and isolates same-name profiles, launches and worlds");
+
 var portFixtureProcesses = new List<FakeLaunchProcess>();
 var portLaunches = new ServerLaunches(_ =>
 {
@@ -465,10 +512,38 @@ Check(external.Count == 1 && external.GetValueOrDefault("second world") == Exter
 Check(ExternalServerDiscovery.Match(launchFolder, [externalCandidate, externalCandidate])
     .GetValueOrDefault("Second world") == ExternalServerStatus.Ambiguous,
     "Two matching processes may not be exposed as a unique session or as a target for stop.");
+var cachedCandidate = new DedicatedProcessCandidate(java, [.. externalCandidate.Arguments, $"-cachedir={customData}"]);
+Check(ExternalServerDiscovery.Match(launchFolder, [externalCandidate, cachedCandidate], customData)
+    .GetValueOrDefault("Second world") == ExternalServerStatus.ProcessObserved
+    && ExternalServerDiscovery.Match(launchFolder, [externalCandidate, cachedCandidate], data).Count == 0,
+    "An external process must belong to the selected data root, not merely have the same server name.");
 Console.WriteLine("PASS: external Dedicated Server discovery does not guess profiles or claim readiness");
 
 if (OperatingSystem.IsWindows())
 {
+    var cacheProbe = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Installed launcher & tools")).FullName;
+    var cacheBin = Directory.CreateDirectory(Path.Combine(cacheProbe, "jre64", "bin")).FullName;
+    var testExe = Environment.ProcessPath!;
+    File.Copy(testExe, Path.Combine(cacheBin, "java.exe"));
+    foreach (var file in Directory.GetFiles(AppContext.BaseDirectory).Where(file => !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+        File.Copy(file, Path.Combine(cacheBin, Path.GetFileName(file)));
+    var cacheBat = Path.Combine(cacheProbe, "StartServer64.bat");
+    var vendorLayout = ("@setlocal enableextensions\r\n@cd /d \"%~dp0\"\r\n"
+        + forwardingScript.Replace("@echo off\r\n", "").Replace(" -statistic 0 ", " --cachedir-argv-probe "));
+    File.WriteAllText(cacheBat, vendorLayout);
+    var realCachedir = new ServerLaunches();
+    Check(realCachedir.Start(cacheProbe, customProfile, customData).Started, "Start a real Windows launcher/argv fixture.");
+    var argv = Path.Combine(cacheProbe, "argv.txt");
+    var cacheTimer = Stopwatch.StartNew();
+    while ((!File.Exists(argv) || realCachedir.GetStatus(customProfile) == ServerSessionStatus.Starting)
+        && cacheTimer.Elapsed < TimeSpan.FromSeconds(15))
+        await Task.Delay(50);
+    Check(File.Exists(argv) && File.ReadAllLines(argv).TakeLast(3)
+        .SequenceEqual(new[] { "-servername", "Second world", "-cachedir=" + customData })
+        && File.ReadAllText(cacheBat) == vendorLayout,
+        "Windows stock-style launcher must deliver the exact three Java arguments with Cyrillic and spaces, without editing the original.");
+    Console.WriteLine("PASS: real Windows cmd/relay forwards cachedir as one argument using the stock launcher layout");
+
     var probeDirectory = Directory.CreateDirectory(Path.Combine(sandbox.Path, "Argument probe & spaces")).FullName;
     File.WriteAllText(Path.Combine(probeDirectory, "StartServer64.bat"),
         "@echo off\r\necho %~1\r\necho %~2\r\n");

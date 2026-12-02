@@ -85,6 +85,31 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalOptions" Value="Center" />
         </Style>
+        <Style x:Key="DirectoryCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="BackgroundColor" Value="#1E211A" />
+        </Style>
+        <Style x:Key="DirectoryBadge" TargetType="Border">
+            <Setter Property="Stroke" Value="#30352A" />
+            <Setter Property="BackgroundColor" Value="#23271E" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 7" />
+            <Setter Property="HeightRequest" Value="33" />
+            <Setter Property="WidthRequest" Value="33" />
+            <Setter Property="VerticalOptions" Value="Start" />
+        </Style>
+        <Style x:Key="DirectoryTitle" TargetType="Label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontAttributes" Value="Bold" />
+        </Style>
+        <Style x:Key="DirectoryPath" TargetType="Label" BasedOn="{StaticResource Muted}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="MaxLines" Value="2" />
+            <Setter Property="LineBreakMode" Value="TailTruncation" />
+        </Style>
+        <Style x:Key="DirectoryAction" TargetType="Button" BasedOn="{StaticResource Link}">
+            <Setter Property="HorizontalOptions" Value="Start" />
+            <Setter Property="Padding" Value="0,5" />
+        </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*">
         <Grid RowDefinitions="1,Auto,Auto" BackgroundColor="#191B16">
@@ -96,8 +121,17 @@
                     <Button x:Name="CompactChooseFolderButton" Text="Установка" ImageSource="design_folder.png"
                             ContentLayout="Left,6" Style="{StaticResource Action}" Clicked="OnChooseFolderClicked"
                             SemanticProperties.Description="Выбрать папку Dedicated Server" />
+                    <Button Text="Данные" ImageSource="design_folder.png" ContentLayout="Left,6"
+                            Style="{StaticResource Action}" Clicked="OnServerDataFolderClicked"
+                            SemanticProperties.Description="Настроить папку данных сервера" />
                 </HorizontalStackLayout>
-                <Label x:Name="CompactFolderPath" FontSize="11" Style="{StaticResource Muted}" LineBreakMode="TailTruncation" />
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="7" RowSpacing="2">
+                    <Label Text="Установка:" FontSize="11" Style="{StaticResource Muted}" />
+                    <Label Grid.Column="1" x:Name="CompactFolderPath" Style="{StaticResource DirectoryPath}" MaxLines="1" />
+                    <Label Grid.Row="1" Text="Данные:" FontSize="11" Style="{StaticResource Muted}" />
+                    <Label Grid.Row="1" Grid.Column="1" x:Name="CompactDataFolderPath"
+                           Style="{StaticResource DirectoryPath}" MaxLines="1" />
+                </Grid>
             </VerticalStackLayout>
             <Label Grid.Row="2" x:Name="MessageLabel" IsVisible="False" Margin="14,6" LineBreakMode="WordWrap" />
         </Grid>
@@ -160,22 +194,35 @@
                             </DataTemplate>
                         </CollectionView.ItemTemplate>
                     </CollectionView>
-                    <Border Grid.Row="4" Style="{StaticResource Card}" Padding="10" BackgroundColor="#1E211A">
-                        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="33,*" ColumnSpacing="8" RowSpacing="3">
-                            <Border Stroke="#30352A" BackgroundColor="#23271E" StrokeShape="RoundRectangle 7"
-                                    HeightRequest="33" WidthRequest="33" VerticalOptions="Start">
-                                <Image Source="design_folder.png" Style="{StaticResource InlineIcon}" HorizontalOptions="Center" />
-                            </Border>
-                            <VerticalStackLayout Grid.Column="1" Spacing="2">
-                                <Label Text="Dedicated Server" FontSize="12" FontAttributes="Bold" />
-                                <Label x:Name="SavedFolderLabel" Text="Папка пока не выбрана" Style="{StaticResource Muted}"
-                                       FontSize="11" MaxLines="2" LineBreakMode="TailTruncation" />
-                            </VerticalStackLayout>
-                            <Button Grid.Row="1" Grid.ColumnSpan="2" x:Name="ChooseFolderButton"
-                                    Text="Настроить установку  →" Style="{StaticResource Link}" HorizontalOptions="Start"
-                                    Clicked="OnChooseFolderClicked" />
-                        </Grid>
-                    </Border>
+                    <VerticalStackLayout Grid.Row="4" Spacing="7">
+                        <Border Style="{StaticResource DirectoryCard}">
+                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="33,*" ColumnSpacing="8" RowSpacing="3">
+                                <Border Style="{StaticResource DirectoryBadge}">
+                                    <Image Source="design_folder.png" Style="{StaticResource InlineIcon}" HorizontalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                    <Label Text="Dedicated Server" Style="{StaticResource DirectoryTitle}" />
+                                    <Label x:Name="SavedFolderLabel" Text="Папка пока не выбрана" Style="{StaticResource DirectoryPath}" />
+                                </VerticalStackLayout>
+                                <Button Grid.Row="1" Grid.Column="1" x:Name="ChooseFolderButton"
+                                        Text="Настроить установку  →" Style="{StaticResource DirectoryAction}"
+                                        Clicked="OnChooseFolderClicked" />
+                            </Grid>
+                        </Border>
+                        <Border Style="{StaticResource DirectoryCard}">
+                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="33,*" ColumnSpacing="8" RowSpacing="3">
+                                <Border Style="{StaticResource DirectoryBadge}">
+                                    <Image Source="design_folder.png" Style="{StaticResource InlineIcon}" HorizontalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                    <Label Text="Папка данных сервера" Style="{StaticResource DirectoryTitle}" />
+                                    <Label x:Name="DataFolderLabel" Style="{StaticResource DirectoryPath}" />
+                                </VerticalStackLayout>
+                                <Button Grid.Row="1" Grid.Column="1" Text="Настроить папку  →" Style="{StaticResource DirectoryAction}"
+                                        Clicked="OnServerDataFolderClicked" />
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
                 </Grid>
             </Grid>
             <Grid Grid.Column="1" x:Name="DetailsArea" Padding="26,18,26,16">

@@ -6,6 +6,7 @@ namespace PzServerUi.Application;
 
 internal static class WindowsSessionLauncher
 {
+    internal const string PreparedBatch = "PZ_PANEL_PREPARED_BATCH";
     // The headless relay owns the child's input. Commands travel in memory through
     // its private redirected stdin; only child output is written to the session log.
     private const string ConsoleRelay = """
@@ -23,6 +24,7 @@ internal static class WindowsSessionLauncher
             $start.FileName = $env:PZ_PANEL_CMD
             $start.WorkingDirectory = $env:PZ_PANEL_INSTALL
             $start.Arguments = $env:PZ_PANEL_CMD_ARGS + ' > "%PZ_PANEL_SESSION_LOG%" 2>&1'
+            if ($env:PZ_PANEL_SESSION_BATCH) { $start.Arguments += '"' }
             $start.UseShellExecute = $false
             $start.CreateNoWindow = $true
             $start.RedirectStandardInput = $true
@@ -67,6 +69,9 @@ internal static class WindowsSessionLauncher
             if ($null -ne $child) { $child.Dispose() }
             Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $quit -ErrorAction SilentlyContinue
+            if ($env:PZ_PANEL_SESSION_BATCH) {
+                Remove-Item -LiteralPath $env:PZ_PANEL_SESSION_BATCH -ErrorAction SilentlyContinue
+            }
         }
         """;
 
@@ -83,6 +88,7 @@ internal static class WindowsSessionLauncher
         var log = Path.Combine(sessionDirectory, $"{Guid.NewGuid():N}.log");
         var quit = Path.ChangeExtension(log, ".quit");
         var exitSignal = Path.ChangeExtension(log, ".exited");
+        string? batch = null;
         using (File.Open(log, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         {
         }
@@ -107,6 +113,13 @@ internal static class WindowsSessionLauncher
             helper.Environment["PZ_PANEL_CMD"] = launcher.FileName;
             helper.Environment["PZ_PANEL_INSTALL"] = launcher.WorkingDirectory;
             helper.Environment["PZ_PANEL_CMD_ARGS"] = launcher.Arguments;
+            helper.Environment.Remove("PZ_PANEL_SESSION_BATCH");
+            if (launcher.Environment.TryGetValue(PreparedBatch, out var prepared) && prepared is not null)
+            {
+                batch = Path.ChangeExtension(log, ".bat");
+                File.WriteAllText(batch, prepared, Encoding.ASCII);
+                helper.Environment["PZ_PANEL_SESSION_BATCH"] = batch;
+            }
 
             var process = Process.Start(helper) ?? throw new InvalidOperationException("Посредник не был запущен.");
             return new WindowsLaunchProcess(process, log, quit, exitSignal);
@@ -115,6 +128,11 @@ internal static class WindowsSessionLauncher
         {
             try { File.Delete(log); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            if (batch is not null)
+            {
+                try { File.Delete(batch); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
             throw;
         }
     }

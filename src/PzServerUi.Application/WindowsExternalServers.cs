@@ -18,11 +18,11 @@ public static class WindowsExternalServers
     private static readonly ExternalServerScan Unavailable = new(false,
         new Dictionary<string, ExternalServerStatus>(StringComparer.OrdinalIgnoreCase));
 
-    public static Task<ExternalServerScan> ScanAsync(string installationFolder) =>
-        Task.Run(() => OperatingSystem.IsWindows() ? ScanWindows(installationFolder) : Unavailable);
+    public static Task<ExternalServerScan> ScanAsync(string installationFolder, string? cacheDirectory = null) =>
+        Task.Run(() => OperatingSystem.IsWindows() ? ScanWindows(installationFolder, cacheDirectory) : Unavailable);
 
     [SupportedOSPlatform("windows")]
-    private static ExternalServerScan ScanWindows(string installationFolder)
+    private static ExternalServerScan ScanWindows(string installationFolder, string? cacheDirectory)
     {
         try
         {
@@ -44,7 +44,7 @@ public static class WindowsExternalServers
                     }
                 }
             }
-            return new(true, ExternalServerDiscovery.Match(installationFolder, candidates));
+            return new(true, ExternalServerDiscovery.Match(installationFolder, candidates, cacheDirectory));
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException
             or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
