@@ -62,7 +62,7 @@ public partial class InstallationPage : ContentPage
         try { UseDataFolder(_dataDirectory.SelectedFolder); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            DataFolderLabel.Text = "Папка данных недоступна";
+            ShowDataFolderPath("Папка данных недоступна");
             ShowMessage("Не удалось прочитать сохранённую папку данных сервера. Выбери папку заново или верни стандартную.");
         }
         var statusTimer = Dispatcher.CreateTimer();

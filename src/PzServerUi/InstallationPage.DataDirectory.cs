@@ -15,9 +15,15 @@ public partial class InstallationPage
         _profiles = new ServerProfiles(folder);
         _dataFolderReady = true;
         _external = null;
-        DataFolderLabel.Text = $"Данные: {folder}";
-        ToolTipProperties.SetText(DataFolderLabel, folder);
+        ShowDataFolderPath(folder);
         RefreshProfiles();
+    }
+
+    private void ShowDataFolderPath(string path)
+    {
+        DataFolderLabel.Text = CompactDataFolderPath.Text = path;
+        ToolTipProperties.SetText(DataFolderLabel, path);
+        ToolTipProperties.SetText(CompactDataFolderPath, path);
     }
 
     private async void OnServerDataFolderClicked(object? sender, EventArgs e)
