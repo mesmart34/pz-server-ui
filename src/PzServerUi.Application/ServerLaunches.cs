@@ -165,7 +165,8 @@ public sealed class ServerLaunches(Func<ProcessStartInfo, IServerLaunchProcess> 
                             Path.Combine(root, "Server", profile.Name + ".ini"), StringComparison.OrdinalIgnoreCase))
                         return Reject("Профиль не соответствует выбранной папке данных. Обнови список профилей.");
                     // A drive root ends in a backslash; append a dot so it cannot escape the closing quote.
-                    cacheArgument = $" -cachedir=\"{(Path.EndsInDirectorySeparator(root) ? root + "." : root)}\"";
+                    // Batch positional parameters split on unquoted '=' as well as spaces.
+                    cacheArgument = $" \"-cachedir={(Path.EndsInDirectorySeparator(root) ? root + "." : root)}\"";
                 }
 
                 var launcher = DedicatedServerInstallation.FindLauncher(installationFolder);

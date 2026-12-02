@@ -428,7 +428,7 @@ var rootedLaunches = new ServerLaunches(request =>
 Check(!rootedLaunches.Start(launchFolder, namedProfile, customData).Started && cacheRequests.Count == 0,
     "A profile from another data directory must not start with the custom root.");
 Check(rootedLaunches.Start(launchFolder, customProfile, customData).Started
-    && cacheRequests[0].Arguments.EndsWith($"-servername \"Second world\" -cachedir=\"{customData}\"", StringComparison.Ordinal)
+    && cacheRequests[0].Arguments.EndsWith($"-servername \"Second world\" \"-cachedir={customData}\"", StringComparison.Ordinal)
     && rootedLaunches.GetStatus(namedProfile) == ServerSessionStatus.NotObserved
     && rootedLaunches.Start(launchFolder, namedProfile).Started
     && !cacheRequests[1].Arguments.Contains("-cachedir", StringComparison.Ordinal),
