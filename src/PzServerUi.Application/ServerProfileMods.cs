@@ -11,6 +11,9 @@ public sealed class ServerProfileMods
     public IReadOnlyList<string> ModIds { get; }
     public IReadOnlyList<string> WorkshopIds { get; }
 
+    internal static ServerProfileMods FromValues(string mods, string workshopItems) =>
+        new(ParseIds(mods), ParseIds(workshopItems));
+
     public static ServerProfileMods Read(ServerProfile profile)
     {
         string[]? mods = null;

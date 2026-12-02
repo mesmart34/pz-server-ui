@@ -203,6 +203,40 @@ Check(File.ReadAllText(editableModsIni) == "WorkshopItems=123\nworkshopitems=456
     "Saving both IDs is all or nothing when a target key is ambiguous.");
 Console.WriteLine("PASS: adds a Mod ID and optional Workshop ID to the selected profile's INI");
 
+var removalPath = Path.Combine(modProfiles.ConfigurationDirectory, "remove-mods.ini");
+var removalProfile = new ServerProfile("remove-mods", removalPath, null);
+const string removalIni = "\uFEFF# Keep\r\nMods = \\First; \tKeep;\\First;\\first  \r\n"
+    + "WorkshopItems = 11; 22; 33  \r\nPublicName=Keep\r\n";
+File.WriteAllText(removalPath, removalIni);
+var removal = ServerIniSettings.Open(removalProfile);
+Check(removal.RemoveWorkshopItem("22"), "Remove a single Workshop ID from its own field.");
+var withoutWorkshop = removalIni.Replace("11; 22; 33", "11; 33");
+Check(File.ReadAllBytes(removalPath).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(withoutWorkshop)),
+    "Removing a Workshop item preserves internal IDs, untouched fields and neighbor spelling and order.");
+Check(removal.RemoveMod(@"\First"), "Remove the exact ID even if the same ID occurs twice.");
+var withoutMod = withoutWorkshop.Replace("\\First; \tKeep;\\First;\\first", "Keep;\\first");
+Check(removal.ReadMods().ModIds.SequenceEqual(new[] { "Keep", @"\first" })
+    && File.ReadAllBytes(removalPath).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(withoutMod))
+    && File.ReadAllBytes(moddedIni).SequenceEqual(moddedBytes),
+    "Remove only exact selected ID matches in the selected profile; case variants and other profiles survive.");
+Check(!removal.RemoveMod(@"\First"), "An already absent ID is a no-op.");
+File.AppendAllText(removalPath, "# External edit\r\n");
+CheckThrows<ProfileConfigurationConflictException>(() => removal.RemoveWorkshopItem("11"),
+    "If the file changed since the mod list was opened, do not overwrite it.");
+Check(File.ReadAllBytes(removalPath).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(withoutMod + "# External edit\r\n")),
+    "External edit survives a refused removal.");
+File.WriteAllText(removalPath, "Mods=Last\r\nWorkshopItems=12\r\n");
+var lastMod = ServerIniSettings.Open(removalProfile);
+Check(lastMod.RemoveMod("Last") && lastMod.RemoveWorkshopItem("12")
+    && File.ReadAllText(removalPath) == "Mods=\r\nWorkshopItems=\r\n",
+    "Removing the last item clears the value without deleting the key.");
+File.WriteAllText(removalPath, "Mods=Repeated\nmods=Ambiguous\nWorkshopItems=12\n");
+CheckThrows<InvalidDataException>(() => ServerIniSettings.Open(removalProfile).ReadMods(),
+    "The editable view must not present duplicate or mis-cased keys as unambiguous.");
+CheckThrows<ArgumentException>(() => ServerIniSettings.Open(removalProfile).RemoveMod("Repeated"),
+    "Do not remove from an ambiguous key.");
+Console.WriteLine("PASS: removes only the selected ID, preserves other settings and rejects stale or ambiguous INI");
+
 var basicIni = Path.Combine(modProfiles.ConfigurationDirectory, "settings.ini");
 var basicProfile = new ServerProfile("settings", basicIni, null);
 var basicText = "\uFEFF# Настройки\r\nPublicName=Keep this\r\nMaxPlayers=0032 \r\nPVP=true\r\n"

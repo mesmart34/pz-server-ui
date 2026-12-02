@@ -2,6 +2,8 @@ using PzServerUi.Application;
 
 namespace PzServerUi;
 
+public sealed record ModIdRow(string Id);
+
 public partial class InstallationPage
 {
     private static readonly HttpClient WorkshopHttp = new(new HttpClientHandler { AllowAutoRedirect = false });
@@ -15,6 +17,8 @@ public partial class InstallationPage
     private long _workshopGeneration;
     private string? _modsProfilePath;
     private ServerIniSettings? _modEditSnapshot;
+    private ServerIniSettings? _modListSnapshot;
+    private bool _confirmingModRemoval;
 
     private void RefreshProfileMods(ServerProfile? profile)
     {
@@ -26,6 +30,7 @@ public partial class InstallationPage
             CloseAddMod();
         }
         AddModButton.IsEnabled = ModLists.IsVisible = ModsReadError.IsVisible = WorkshopEmptyLabel.IsVisible = false;
+        _modListSnapshot = null;
         _modSnapshot = null;
         _workshopTiles.Clear();
         _orderedWorkshopTiles = [];
@@ -35,7 +40,9 @@ public partial class InstallationPage
 
         try
         {
-            _modSnapshot = ServerProfileMods.Read(profile);
+            var snapshot = ServerIniSettings.Open(profile);
+            _modSnapshot = snapshot.ReadMods();
+            _modListSnapshot = snapshot;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -99,11 +106,13 @@ public partial class InstallationPage
     {
         if (_modSnapshot is { } mods)
         {
-            var matches = mods.ModIds.Where(id => OverviewQueries.Matches(id, ModSearch.Text)).ToArray();
-            ModIdsLabel.Text = mods.ModIds.Count == 0 ? "Не указаны."
-                : matches.Length == 0 ? "Нет совпадений." : string.Join('\n', matches);
+            var uniqueIds = mods.ModIds.Distinct(StringComparer.Ordinal).ToArray();
+            var matches = uniqueIds.Where(id => OverviewQueries.Matches(id, ModSearch.Text)).ToArray();
+            BindableLayout.SetItemsSource(ModIdRows, matches.Select(id => new ModIdRow(id)).ToArray());
+            ModIdsEmptyLabel.Text = uniqueIds.Length == 0 ? "Не указаны." : "Нет совпадений.";
+            ModIdsEmptyLabel.IsVisible = matches.Length == 0;
             var count = string.IsNullOrWhiteSpace(ModSearch.Text)
-                ? $"{mods.ModIds.Count}" : $"{matches.Length}/{mods.ModIds.Count}";
+                ? $"{uniqueIds.Length}" : $"{matches.Length}/{uniqueIds.Length}";
             ModIdsButton.Text = $"Mod ID ({count})  {(ModIdsPanel.IsVisible ? "▴" : "▾")}";
         }
         ApplyWorkshopFilter();
@@ -126,6 +135,67 @@ public partial class InstallationPage
     {
         ModIdsPanel.IsVisible = !ModIdsPanel.IsVisible;
         ApplyModFilter();
+    }
+
+    private async void OnRemoveModIdClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button { BindingContext: ModIdRow row })
+            await ConfirmModRemovalAsync(row.Id, workshop: false);
+    }
+
+    private async void OnRemoveWorkshopClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button { BindingContext: WorkshopCardTile tile })
+            await ConfirmModRemovalAsync(tile.Id, workshop: true);
+    }
+
+    private async Task ConfirmModRemovalAsync(string id, bool workshop)
+    {
+        if (_confirmingModRemoval || _closeInProgress || _modListSnapshot is not { } snapshot
+            || _profiles.Selected is not { } profile || profile.ConfigurationPath != _modsProfilePath
+            || _modSnapshot is not { } mods
+            || !(workshop ? mods.WorkshopIds : mods.ModIds).Contains(id, StringComparer.Ordinal))
+            return;
+
+        _confirmingModRemoval = true;
+        var type = workshop ? "Workshop ID" : "Mod ID";
+        var key = workshop ? "WorkshopItems" : "Mods";
+        try
+        {
+            if (!await DisplayAlertAsync("Удалить из профиля?",
+                $"Профиль «{profile.Name}»: удалить {type} «{id}» из {key}?\n\n"
+                + "Другой список и файлы модов не изменятся. Изменение вступит в силу при следующем запуске сервера.",
+                "Удалить", "Отмена")
+                || _closeInProgress || !ModsPane.IsVisible || _modListSnapshot != snapshot
+                || _profiles.Selected?.ConfigurationPath != profile.ConfigurationPath)
+                return;
+
+            var changed = workshop ? snapshot.RemoveWorkshopItem(id) : snapshot.RemoveMod(id);
+            if (!changed)
+                return;
+
+            _modSnapshot = snapshot.ReadMods();
+            if (workshop)
+            {
+                _workshopTiles.Remove(id);
+                _orderedWorkshopTiles = _orderedWorkshopTiles.Where(tile => tile.Id != id).ToArray();
+            }
+            ApplyModFilter();
+            MarkSettingsSaved();
+            if (_iniProfilePath == profile.ConfigurationPath && _iniDraft is { Changes.Count: 0 })
+                LoadIni(profile);
+            ShowModMessage($"{type} удалён из {key}. Изменение вступит в силу при следующем запуске сервера.");
+        }
+        catch (ProfileConfigurationConflictException error)
+        {
+            RefreshProfileMods(profile);
+            ShowModMessage($"{error.Message} Список обновлён, удаление не выполнено.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            ShowModMessage($"Не удалось удалить {type}. {error.Message}");
+        }
+        finally { _confirmingModRemoval = false; }
     }
 
     private void OnWorkshopCardsSizeChanged(object? sender, EventArgs e)
